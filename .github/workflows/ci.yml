@@ -1,0 +1,119 @@
+name: CI Pipeline
+
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    name: Build Docker image
+    runs-on: ubuntu-latest
+
+
+    steps:
+
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+
+      - name: Build Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: false
+          load: true
+          tags: app:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+
+      - name: Save image
+        run: docker save app:test | gzip > app-image.tar.gz
+
+      - name: Upload image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-image
+          path: app-image.tar.gz
+          retention-days: 1
+
+  test:
+    name: Test application
+    runs-on: ubuntu-latest
+    needs: build
+
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Download image artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: app-image
+
+      - name: Load Docker image
+        run: docker load < app-image.tar.gz
+
+
+      - name: Start container
+        run: |
+          docker run -d \
+            --name test-app \
+            -p 5000:5000 \
+            -e PORT=5000 \
+            app:test
+
+
+      - name: Wait for app to be ready
+        run: |
+          for i in $(seq 1 10); do
+            if curl -sf http://localhost:5000/health; then
+              echo "App is ready!"
+              exit 0
+            fi
+            echo "Attempt $i/10 — retrying in 2s..."
+            sleep 2
+          done
+          echo "App failed to start"
+          docker logs test-app
+          exit 1
+
+   
+      - name: Test root endpoint
+        run: |
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:5000/)
+          echo "Root endpoint returned: $STATUS"
+          [ "$STATUS" = "200" ] || (echo "FAIL: expected 200" && exit 1)
+
+      
+      - name: Test health endpoint
+        run: |
+          RESPONSE=$(curl -s http://localhost:5000/health)
+          echo "Health response: $RESPONSE"
+          echo "$RESPONSE" | grep -q '"status":"ok"' || \
+            (echo "FAIL: unexpected response" && exit 1)
+
+      
+      - name: Test 404 on unknown route
+        run: |
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:5000/nonexistent)
+          echo "Unknown route returned: $STATUS"
+          [ "$STATUS" = "404" ] || (echo "FAIL: expected 404" && exit 1)
+
+     
+      - name: Print container logs
+        if: always()
+        run: docker logs test-app
+
+     
+      - name: Cleanup
+        if: always()
+        run: docker rm -f test-app || true
