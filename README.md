@@ -133,4 +133,4 @@ ansible-playbook playbook.yml
 
 ## Author
 
-Tarek Benlakri — tarek_benlakri@gmail.com
+Tarek Benlakri 
