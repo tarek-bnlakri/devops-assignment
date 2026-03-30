@@ -1,6 +1,6 @@
 # DevOps Assignment — Run Application in Docker + Pipeline
 
-A minimal DevOps environment demonstrating a containerized Node.js application with a CI/CD pipeline and automated deployment.
+
 
 ---
 
