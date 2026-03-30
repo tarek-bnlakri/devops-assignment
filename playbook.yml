@@ -1,0 +1,61 @@
+
+- name: Deploy DevOps intern app
+  hosts: localhost
+
+  connection: local
+ 
+  vars:
+    app_name: devops-intern-app
+    app_image: devops-app:latest
+    app_port: 5000
+    project_dir: "{{ playbook_dir }}"
+  
+
+  tasks:
+
+ 
+    - name: Create project directory
+      ansible.builtin.file:
+        path: "{{ project_dir }}"
+        state: directory
+        mode: "0755"
+
+    
+    - name: Build Docker image
+      community.docker.docker_image:
+        name: "{{ app_image }}"
+        build:
+          path: "{{ project_dir }}"
+        source: build
+        force_source: false
+
+  
+    - name: Remove old container
+      community.docker.docker_container:
+        name: "{{ app_name }}"
+        state: absent
+
+    - name: Start application container
+      community.docker.docker_container:
+        name: "{{ app_name }}"
+        image: "{{ app_image }}"
+        state: started
+        restart_policy: unless-stopped
+        ports:
+          - "{{ app_port }}:{{ app_port }}"
+        env:
+          PORT: "{{ app_port | string }}"
+   
+    - name: Wait for app to become healthy
+      ansible.builtin.uri:
+        url: "http://localhost:{{ app_port }}/health"
+        status_code: 200
+      register: health_result
+      until: health_result.status == 200
+      retries: 6
+      delay: 5
+
+
+    - name: Deployment complete
+      ansible.builtin.debug:
+        msg: "App deployed! Health check: {{ health_result.json }}"
